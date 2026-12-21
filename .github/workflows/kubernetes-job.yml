@@ -1,0 +1,58 @@
+name: Run a Kubernetes CronJob once
+
+on:
+  workflow_dispatch:
+    inputs:
+      namespace:
+        description: Namespace containing the CronJob
+        required: true
+        type: string
+      cronjob:
+        description: Existing CronJob name
+        required: true
+        type: string
+      job:
+        description: Unique name for the new Job
+        required: true
+        type: string
+      replacement:
+        description: Optional replacement for the first container command's job placeholder
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  run-job:
+    environment: integration
+    runs-on: ubuntu-latest
+    env:
+      KUBECONFIG: ${{ runner.temp }}/integration-kubeconfig
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+          cache: pip
+      - run: python -m pip install -r requirements.txt
+      - name: Configure Kubernetes access
+        env:
+          KUBECONFIG_CONTENT: ${{ secrets.KUBECONFIG_CONTENT }}
+        run: |
+          test -n "$KUBECONFIG_CONTENT"
+          umask 077
+          printf '%s' "$KUBECONFIG_CONTENT" > "$KUBECONFIG"
+      - name: Create and wait for Job
+        env:
+          NAMESPACE: ${{ inputs.namespace }}
+          CRONJOB: ${{ inputs.cronjob }}
+          JOB: ${{ inputs.job }}
+          REPLACEMENT: ${{ inputs.replacement }}
+        run: |
+          args=(--namespace "$NAMESPACE" --cronjob "$CRONJOB" --job "$JOB")
+          if [ -n "$REPLACEMENT" ]; then args+=(--replacement "$REPLACEMENT"); fi
+          python -m controllers.kubernetes_jobs "${args[@]}"
+      - name: Remove kubeconfig
+        if: always()
+        run: rm -f "$KUBECONFIG"

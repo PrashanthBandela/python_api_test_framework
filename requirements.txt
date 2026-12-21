@@ -1,0 +1,6 @@
+pytest>=7,<10
+requests>=2.31,<3
+kubernetes>=30,<38
+python-dotenv>=1,<2
+pytest-tagging>=1.6,<2
+PyYAML>=6,<7

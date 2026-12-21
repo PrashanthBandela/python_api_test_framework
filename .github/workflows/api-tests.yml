@@ -1,0 +1,105 @@
+name: API tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      run_api:
+        description: Run mutating tests against the protected integration environment
+        type: boolean
+        default: false
+      environment_tag:
+        description: Test environment
+        type: choice
+        options:
+          - dev
+          - preprod
+        default: dev
+  workflow_call:
+    inputs:
+      run_api:
+        type: boolean
+        default: false
+      environment_tag:
+        type: string
+        default: dev
+
+permissions:
+  contents: read
+
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+          cache: pip
+      - run: python -m pip install -r requirements.txt
+      - run: mkdir -p reports && python -m pytest -q -m "not api" --junitxml=reports/offline.xml
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: offline-test-report
+          path: reports/
+          if-no-files-found: warn
+
+  integration:
+    if: ${{ inputs.run_api == true }}
+    needs: offline
+    environment: integration
+    runs-on: ubuntu-latest
+    env:
+      ENVIRONMENT: ${{ inputs.environment_tag || 'dev' }}
+      BASE_URL_DEV: ${{ vars.BASE_URL_DEV || 'https://api.predic8.de/shop/v2' }}
+      BASE_URL_PREPROD: ${{ vars.BASE_URL_PREPROD }}
+      FRUIT_SHOP_IMAGE_USERNAME: ${{ secrets.FRUIT_SHOP_IMAGE_USERNAME }}
+      FRUIT_SHOP_IMAGE_PASSWORD: ${{ secrets.FRUIT_SHOP_IMAGE_PASSWORD }}
+      AUTH_TYPE: ${{ vars.AUTH_TYPE }}
+      API_TOKEN: ${{ secrets.API_TOKEN }}
+      API_KEY_HEADER: ${{ vars.API_KEY_HEADER }}
+      API_KEY: ${{ secrets.API_KEY }}
+      BASIC_USERNAME: ${{ secrets.BASIC_USERNAME }}
+      BASIC_PASSWORD: ${{ secrets.BASIC_PASSWORD }}
+      OAUTH_TOKEN_URL: ${{ vars.OAUTH_TOKEN_URL }}
+      OAUTH_CLIENT_ID: ${{ secrets.OAUTH_CLIENT_ID }}
+      OAUTH_CLIENT_SECRET: ${{ secrets.OAUTH_CLIENT_SECRET }}
+      OAUTH_CLIENT_AUTH_METHOD: ${{ vars.OAUTH_CLIENT_AUTH_METHOD }}
+      OAUTH_SCOPE: ${{ vars.OAUTH_SCOPE }}
+      OAUTH_USERNAME: ${{ secrets.OAUTH_USERNAME }}
+      OAUTH_PASSWORD: ${{ secrets.OAUTH_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+          cache: pip
+      - run: python -m pip install -r requirements.txt
+      - name: Configure optional client certificate
+        env:
+          CLIENT_CERT: ${{ secrets.TLS_CLIENT_CERT_PEM }}
+          CLIENT_KEY: ${{ secrets.TLS_CLIENT_KEY_PEM }}
+        run: |
+          if [ -n "$CLIENT_CERT" ] || [ -n "$CLIENT_KEY" ]; then
+            if [ -z "$CLIENT_CERT" ] || [ -z "$CLIENT_KEY" ]; then
+              echo "Both client certificate and key secrets are required" >&2
+              exit 1
+            fi
+            umask 077
+            printf '%s' "$CLIENT_CERT" > "$RUNNER_TEMP/api-client.crt"
+            printf '%s' "$CLIENT_KEY" > "$RUNNER_TEMP/api-client.key"
+            echo "TLS_CLIENT_CERT=$RUNNER_TEMP/api-client.crt" >> "$GITHUB_ENV"
+            echo "TLS_CLIENT_KEY=$RUNNER_TEMP/api-client.key" >> "$GITHUB_ENV"
+          fi
+      - run: mkdir -p reports && python -m pytest -q -m api --tags="$ENVIRONMENT" --junitxml=reports/api.xml
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: api-test-report
+          path: reports/
+          if-no-files-found: warn
+      - name: Remove client certificate
+        if: always()
+        run: rm -f "$RUNNER_TEMP/api-client.crt" "$RUNNER_TEMP/api-client.key"
