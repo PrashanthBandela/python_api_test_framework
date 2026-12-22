@@ -109,6 +109,9 @@ jobs:
     if: ${{ always() && !cancelled() }}
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - name: Download test results
         uses: actions/download-artifact@v8
         with:
@@ -121,23 +124,12 @@ jobs:
         run: |
           python - <<'PY'
           import os
-          import shutil
           from pathlib import Path
 
+          from helpers.allure_results import merge_allure_results
+
           merged = Path("allure-results")
-          merged.mkdir()
-          count = 0
-          for results in Path("downloaded-results").glob("*/allure-results"):
-              for source in results.iterdir():
-                  if not source.is_file():
-                      raise SystemExit(f"Unexpected Allure result entry: {source}")
-                  target = merged / source.name
-                  if target.exists():
-                      raise SystemExit(f"Duplicate Allure result file: {source.name}")
-                  shutil.copy2(source, target)
-                  count += source.name.endswith("-result.json")
-          if not count:
-              raise SystemExit("No Allure test results were produced.")
+          merge_allure_results(Path("downloaded-results"), merged)
           (merged / "environment.properties").write_text(
               f"Offline job={os.environ['OFFLINE_RESULT']}\n"
               f"Integration job={os.environ['INTEGRATION_RESULT']}\n",

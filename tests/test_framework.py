@@ -8,7 +8,39 @@ import yaml
 
 from controllers.http_client import HttpClient
 from controllers.products import ProductsController
+from helpers.allure_results import merge_allure_results
 from helpers.products import created_product_id, new_product
+
+
+@pytest.mark.parametrize("artifacts", [("",), ("offline-test-report", "api-test-report")])
+def test_merge_allure_results_for_single_and_multiple_artifacts(tmp_path, artifacts):
+    root = tmp_path / "downloaded-results"
+    for index, artifact in enumerate(artifacts):
+        results = root / artifact / "allure-results"
+        results.mkdir(parents=True)
+        (results / f"{index}-result.json").write_text("{}", encoding="utf-8")
+        (results / f"{index}-attachment.txt").write_text("attachment", encoding="utf-8")
+
+    merged = tmp_path / "merged"
+    assert merge_allure_results(root, merged) == len(artifacts)
+    assert len(list(merged.glob("*-result.json"))) == len(artifacts)
+    assert len(list(merged.glob("*-attachment.txt"))) == len(artifacts)
+
+
+def test_merge_allure_results_rejects_duplicate_files(tmp_path):
+    root = tmp_path / "downloaded-results"
+    for artifact in ("offline", "api"):
+        results = root / artifact / "allure-results"
+        results.mkdir(parents=True)
+        (results / "duplicate-result.json").write_text("{}", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="Duplicate Allure result file"):
+        merge_allure_results(root, tmp_path / "merged")
+
+
+def test_merge_allure_results_rejects_missing_results(tmp_path):
+    with pytest.raises(ValueError, match="No Allure test results were produced"):
+        merge_allure_results(tmp_path / "downloaded-results", tmp_path / "merged")
 
 
 @pytest.fixture

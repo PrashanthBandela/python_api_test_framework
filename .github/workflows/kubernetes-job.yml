@@ -27,8 +27,6 @@ jobs:
   run-job:
     environment: integration
     runs-on: ubuntu-latest
-    env:
-      KUBECONFIG: ${{ runner.temp }}/integration-kubeconfig
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -39,12 +37,14 @@ jobs:
       - name: Configure Kubernetes access
         env:
           KUBECONFIG_CONTENT: ${{ secrets.KUBECONFIG_CONTENT }}
+          KUBECONFIG: ${{ runner.temp }}/integration-kubeconfig
         run: |
           test -n "$KUBECONFIG_CONTENT"
           umask 077
           printf '%s' "$KUBECONFIG_CONTENT" > "$KUBECONFIG"
       - name: Create and wait for Job
         env:
+          KUBECONFIG: ${{ runner.temp }}/integration-kubeconfig
           NAMESPACE: ${{ inputs.namespace }}
           CRONJOB: ${{ inputs.cronjob }}
           JOB: ${{ inputs.job }}
@@ -55,4 +55,6 @@ jobs:
           python -m controllers.kubernetes_jobs "${args[@]}"
       - name: Remove kubeconfig
         if: always()
+        env:
+          KUBECONFIG: ${{ runner.temp }}/integration-kubeconfig
         run: rm -f "$KUBECONFIG"
