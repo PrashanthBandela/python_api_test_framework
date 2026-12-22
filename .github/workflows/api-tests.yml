@@ -38,7 +38,7 @@ jobs:
           python-version: "3.14"
           cache: pip
       - run: python -m pip install -r requirements.txt
-      - run: mkdir -p reports && python -m pytest -q -m "not api" --junitxml=reports/offline.xml
+      - run: mkdir -p reports && python -m pytest -q -m "not api" --junitxml=reports/offline.xml --alluredir=reports/allure-results
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -93,7 +93,7 @@ jobs:
             echo "TLS_CLIENT_CERT=$RUNNER_TEMP/api-client.crt" >> "$GITHUB_ENV"
             echo "TLS_CLIENT_KEY=$RUNNER_TEMP/api-client.key" >> "$GITHUB_ENV"
           fi
-      - run: mkdir -p reports && python -m pytest -q -m api --tags="$ENVIRONMENT" --junitxml=reports/api.xml
+      - run: mkdir -p reports && python -m pytest -q -rs -m api --tags="$ENVIRONMENT" --junitxml=reports/api.xml --alluredir=reports/allure-results
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -103,3 +103,89 @@ jobs:
       - name: Remove client certificate
         if: always()
         run: rm -f "$RUNNER_TEMP/api-client.crt" "$RUNNER_TEMP/api-client.key"
+
+  report:
+    needs: [offline, integration]
+    if: ${{ always() && !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download test results
+        uses: actions/download-artifact@v8
+        with:
+          pattern: "*-test-report"
+          path: downloaded-results
+      - name: Combine Allure results
+        env:
+          OFFLINE_RESULT: ${{ needs.offline.result }}
+          INTEGRATION_RESULT: ${{ needs.integration.result }}
+        run: |
+          python - <<'PY'
+          import os
+          import shutil
+          from pathlib import Path
+
+          merged = Path("allure-results")
+          merged.mkdir()
+          count = 0
+          for results in Path("downloaded-results").glob("*/allure-results"):
+              for source in results.iterdir():
+                  if not source.is_file():
+                      raise SystemExit(f"Unexpected Allure result entry: {source}")
+                  target = merged / source.name
+                  if target.exists():
+                      raise SystemExit(f"Duplicate Allure result file: {source.name}")
+                  shutil.copy2(source, target)
+                  count += source.name.endswith("-result.json")
+          if not count:
+              raise SystemExit("No Allure test results were produced.")
+          (merged / "environment.properties").write_text(
+              f"Offline job={os.environ['OFFLINE_RESULT']}\n"
+              f"Integration job={os.environ['INTEGRATION_RESULT']}\n",
+              encoding="utf-8",
+          )
+          PY
+          {
+            echo "### Test job results"
+            echo "- Offline: $OFFLINE_RESULT"
+            echo "- Integration: $INTEGRATION_RESULT"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+      - name: Generate Allure report
+        env:
+          ALLURE_NO_ANALYTICS: "true"
+        run: |
+          npm install --global allure@3.33.0
+          allure allure2 allure-results --single-file --report-name "Fruit Shop API Tests" --output allure-report
+          test -s allure-report/index.html
+      - name: Upload Allure report
+        uses: actions/upload-artifact@v7
+        with:
+          name: allure-report
+          path: allure-report/
+          if-no-files-found: error
+      - name: Upload Pages artifact
+        if: ${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: allure-report/
+
+  deploy:
+    needs: report
+    if: ${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy Allure report to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

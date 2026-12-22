@@ -1,4 +1,5 @@
 pytest>=7,<10
+allure-pytest>=2.13,<3
 requests>=2.31,<3
 kubernetes>=30,<38
 python-dotenv>=1,<2

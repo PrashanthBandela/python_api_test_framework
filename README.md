@@ -11,6 +11,10 @@ A Python and pytest framework for testing the [Predic8 Fruit Shop API](https://a
 ![API](https://img.shields.io/badge/OpenAPI-3.0.3-green)
 ![CI](https://img.shields.io/badge/CI-GitHub%20Actions-2088FF)
 
+### [VIEW THE LIVE ALLURE REPORT](https://prashanthbandela.github.io/python_api_test_framework/)
+
+[![View Allure report](https://img.shields.io/badge/VIEW_LIVE-ALLURE_REPORT-FF6B35?style=for-the-badge&logo=githubpages&logoColor=white)](https://prashanthbandela.github.io/python_api_test_framework/)
+
 </div>
 
 ## Prerequisites
@@ -40,6 +44,7 @@ specific test area, opt into live API tests, or save a machine-readable report:
 | Run one API area against dev | `python -m pytest tests\test_products_api.py -m api --tags=dev` |
 | Run live tests against preprod | `$env:ENVIRONMENT = "preprod"` then `python -m pytest -m api --tags=preprod` |
 | Save JUnit results | `New-Item -ItemType Directory -Force reports | Out-Null; python -m pytest -m "not api" --junitxml=reports\results.xml` |
+| Save Allure results | `python -m pytest -m "not api" --alluredir=reports\allure-results` |
 
 For live tests, copy `tests\.secrets_env.example` to `tests\.secrets_env`
 and set `BASE_URL` if needed. Process environment variables take precedence
@@ -105,7 +110,7 @@ flowchart LR
     Auth --> HTTP
     HTTP --> API["Fruit Shop API v2"]
     Contract["OpenAPI snapshot and Swagger UI"] -. describes .-> API
-    Tests --> Reports["pytest / JUnit XML reports"]
+    Tests --> Reports["JUnit XML / Allure reports"]
     CI["GitHub Actions"] --> Tests
     K8s["Optional Kubernetes Job runner"] --> Cluster["Authorized cluster"]
 ```
@@ -150,8 +155,27 @@ Use an authorized disposable namespace and kubeconfig. `--replacement`
 requires `##JOB_NAME##` in the first container command; omit it to leave the
 command unchanged. Use `--context` or `--in-cluster` as appropriate.
 
-The GitHub Actions workflow runs offline checks on pushes and pull requests;
-the mutating API job is opt-in via workflow dispatch or workflow call and uses
-the protected `integration` environment. Configure its target URL and
-credentials as environment variables and secrets. Review workflow permissions
-and environment protections before enabling it.
+The API tests workflow always runs offline checks. The `integration` job is
+skipped on pushes and pull requests, and on manual or reusable runs unless
+`run_api` is enabled. It also waits for the offline job to succeed. This is
+intentional: live tests modify data and use the protected `integration`
+environment. To run them, choose **Actions → API tests → Run workflow**, enable
+`run_api`, and select `dev` or `preprod`. Configure the target URL and
+credentials as environment variables and secrets, and approve the environment
+if required. A reusable-workflow caller can instead set `run_api: true` and
+`environment_tag`, and must pass the required secrets.
+
+The workflow uploads JUnit and consolidated Allure report artifacts when
+results are available, including when tests fail. The report lists each job's
+outcome; a skipped or failed job may mean results are incomplete. Default-branch
+pushes and manual runs on the default branch also publish the latest report to
+[GitHub Pages](https://prashanthbandela.github.io/python_api_test_framework/).
+Enable **Settings → Pages → Build and deployment → Source: GitHub Actions**
+and grant the workflow the required Pages permissions. The link works after
+the first successful deployment and assumes the default GitHub Pages domain.
+Pull requests and reusable-workflow calls do not deploy.
+
+GitHub Pages reports can be public and may contain test output or attachments.
+Only publish results that are safe to disclose; avoid sensitive targets and
+credentials in test output. If image upload credentials are absent, that
+individual test is skipped, independently of the integration job.
