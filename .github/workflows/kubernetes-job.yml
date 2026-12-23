@@ -24,16 +24,21 @@ permissions:
   contents: read
 
 jobs:
-  run-job:
+  # The integration environment supplies cluster credentials and optional approvals.
+  run-kubernetes-cronjob:
+    name: Run Kubernetes CronJob once
     environment: integration
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - name: Check out repository
+        uses: actions/checkout@v7
+      - name: Set up Python
+        uses: actions/setup-python@v7
         with:
           python-version: "3.14"
           cache: pip
-      - run: python -m pip install -r requirements.txt
+      - name: Install Python dependencies
+        run: python -m pip install -r requirements.txt
       - name: Configure Kubernetes access
         env:
           KUBECONFIG_CONTENT: ${{ secrets.KUBECONFIG_CONTENT }}
@@ -42,7 +47,7 @@ jobs:
           test -n "$KUBECONFIG_CONTENT"
           umask 077
           printf '%s' "$KUBECONFIG_CONTENT" > "$KUBECONFIG"
-      - name: Create and wait for Job
+      - name: Create Kubernetes Job from CronJob and wait for completion
         env:
           KUBECONFIG: ${{ runner.temp }}/integration-kubeconfig
           NAMESPACE: ${{ inputs.namespace }}
@@ -53,7 +58,8 @@ jobs:
           args=(--namespace "$NAMESPACE" --cronjob "$CRONJOB" --job "$JOB")
           if [ -n "$REPLACEMENT" ]; then args+=(--replacement "$REPLACEMENT"); fi
           python -m controllers.kubernetes_jobs "${args[@]}"
-      - name: Remove kubeconfig
+      # Clean up the temporary kubeconfig even if the Job fails.
+      - name: Remove temporary Kubernetes credentials
         if: always()
         env:
           KUBECONFIG: ${{ runner.temp }}/integration-kubeconfig

@@ -122,7 +122,7 @@ flowchart LR
 | `tests/test_*_api.py` | Positive and negative tests grouped by API area |
 | `tests/fruit_shop.py` | Shared API fixtures and lifecycle helpers |
 | `fruit-shop-openapi.yaml` | Published OpenAPI snapshot |
-| `.github/workflows/` | Offline and opt-in integration CI workflows |
+| `.github/workflows/` | API test and manually triggered Kubernetes Job workflows |
 
 ## Authentication and configuration
 
@@ -155,25 +155,38 @@ Use an authorized disposable namespace and kubeconfig. `--replacement`
 requires `##JOB_NAME##` in the first container command; omit it to leave the
 command unchanged. Use `--context` or `--in-cluster` as appropriate.
 
-The API tests workflow always runs offline checks. The `integration` job is
-skipped on pushes and pull requests, and on manual or reusable runs unless
-`run_api` is enabled. It also waits for the offline job to succeed. This is
-intentional: live tests modify data and use the protected `integration`
-environment. To run them, choose **Actions → API tests → Run workflow**, enable
-`run_api`, and select `dev` or `preprod`. Configure the target URL and
-credentials as environment variables and secrets, and approve the environment
-if required. A reusable-workflow caller can instead set `run_api: true` and
-`environment_tag`, and must pass the required secrets.
+### GitHub Actions workflows
 
-The workflow uploads JUnit and consolidated Allure report artifacts when
-results are available, including when tests fail. The report lists each job's
-outcome; a skipped or failed job may mean results are incomplete. Default-branch
-pushes and manual runs on the default branch also publish the latest report to
-[GitHub Pages](https://prashanthbandela.github.io/python_api_test_framework/).
-Enable **Settings → Pages → Build and deployment → Source: GitHub Actions**
-and grant the workflow the required Pages permissions. The link works after
-the first successful deployment and assumes the default GitHub Pages domain.
-Pull requests and reusable-workflow calls do not deploy.
+[`api-tests.yml`](.github/workflows/api-tests.yml) runs on pushes, pull requests,
+manual dispatch, and reusable-workflow calls:
+
+| Job | Purpose |
+| --- | --- |
+| `non-api-tests` | Run tests not marked `api` (`pytest -m "not api"`); the marker does not itself enforce network isolation. |
+| `integration-api-tests` | Run `api`-marked tests for the selected environment after non-API tests succeed. |
+| `generate-allure-report` | Merge available results and record both job outcomes, even after failures or skips. |
+| `deploy-allure-report` | Publish the report on default-branch pushes or manual runs. |
+
+Integration tests run only when `run_api` is enabled on a manual or reusable
+run; `environment_tag` selects `dev` or `preprod` and defaults to `dev`.
+Choose **Actions → API tests → Run workflow** to opt in. Configure target URLs
+and authentication in the `integration` environment, including
+`BASE_URL_PREPROD` for preprod, and approve the job if required. Reusable
+callers set the inputs and pass any required secrets. Live tests modify data.
+
+The workflow uploads `non-api-test-report` and `api-test-report` JUnit/Allure
+results when available, plus a generated `allure-report`. A skipped or failed
+job may mean the report is incomplete. Pull requests and reusable calls never
+deploy. For default-branch publishing, enable **Settings → Pages → Build and
+deployment → Source: GitHub Actions**. The [live report](https://prashanthbandela.github.io/python_api_test_framework/)
+works after the first successful deployment.
+
+[`kubernetes-job.yml`](.github/workflows/kubernetes-job.yml) is manually
+triggered via **Actions → Run a Kubernetes CronJob once**. Supply the namespace,
+existing CronJob name, unique new Job name, and optional placeholder
+replacement. Store the kubeconfig in the `integration` environment secret
+`KUBECONFIG_CONTENT`; the workflow creates the Job, waits for completion, and
+removes the temporary credentials. It does not delete the created Job.
 
 GitHub Pages reports can be public and may contain test output or attachments.
 Only publish results that are safe to disclose; avoid sensitive targets and
